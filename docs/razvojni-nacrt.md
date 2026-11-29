@@ -1,0 +1,132 @@
+# Razvojni načrt
+
+Ta dokument je za naju: kaj lahko vsak začne sam, kje se najino delo poveže in kako preveriva, da stvar deluje. Opis sistema je v [README](../README.md).
+
+Načrt je razdeljen na faze, ne na tedne. Ko je skupni preizkus faze uspešen, takoj nadaljujeva z naslednjo.
+
+## Delitev dela
+
+| | Harej | Suhadolnik |
+| --- | --- | --- |
+| Mikrostoritve | `telemetry-service`, `insights-service` | `device-service`, `automation-service` |
+| Infrastruktura | NATS JetStream, Azure (AKS, ACR), GitHub Actions | Helm charti (`dev`, `prod`), sonde in konfiguracija v Helmu |
+| Vmesnik | – | Angular (Naprave, Poraba, Urniki, priporočilo) |
+
+## Prvi skupni dogovor
+
+Preden začneva, se dogovoriva samo o dveh stvareh. Potem lahko vsak dela sam s testnimi podatki.
+
+**1. Dogodek meritve na NATS** (subject `telemetry.power.<deviceId>`):
+
+```json
+{
+  "eventId": "6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05",
+  "deviceId": "heater-1",
+  "timestamp": "2026-12-01T18:00:00Z",
+  "powerW": 1850
+}
+```
+
+**2. Odgovor REST za graf** (`GET /api/telemetry/devices/{deviceId}/power?from=...&to=...&interval=1h`):
+
+```json
+{
+  "deviceId": "heater-1",
+  "unit": "W",
+  "points": [
+    { "t": "2026-12-01T17:00:00Z", "powerW": 0 },
+    { "t": "2026-12-01T18:00:00Z", "powerW": 1850 }
+  ]
+}
+```
+
+Suhadolnik nato riše graf s testnimi podatki, Harej pa razvija `telemetry-service` s testnim dogodkom. Ponovno se usedeva skupaj, ko simulator pošlje prvo meritev v `telemetry-service`.
+
+## Faze
+
+### Faza 1 – Od klika do grafa
+
+| Harej | Suhadolnik |
+| --- | --- |
+| Postavi NATS JetStream, sprejme testno meritev, jo shrani v bazo `telemetry-service` in izpostavi REST za graf. Uredi dostop do Azure (Azure for Students) in preveri kredite. | Naredi `device-service` z napravo in simulatorjem grelnika ter strani *Naprave* in *Poraba* v Angularju. |
+
+**Faza je končana, ko** v brskalniku vklopiva grelnik in na grafu vidiva njegovo novo meritev. README v repozitoriju s kodo ima navodila za lokalni zagon, veje `main` in `dev` pa obstajata.
+
+**Zahteve:** #1, #15, #18 → **13 točk**
+
+### Faza 2 – Samodejni izklop
+
+| Harej | Suhadolnik |
+| --- | --- |
+| V `telemetry-service` pripravi gRPC metodo za povzetek porabe (uporabil jo bo `insights-service`). | Naredi pravila v `automation-service`, njihovo shranjevanje in klic gRPC v `device-service` za vklop/izklop. Doda stran *Urniki*. |
+
+**Faza je končana, ko** nastaviva uro in se grelnik sam izklopi. Pokaževa tudi, da vse tri storitve s trajnimi podatki berejo in pišejo vsaka v svojo bazo.
+
+**Zahteve:** #3 → **skupaj 16**
+
+### Faza 3 – Priporočilo in izpad
+
+| Harej | Suhadolnik |
+| --- | --- |
+| `insights-service`: klic zunanjega LLM API-ja (API ključ v Kubernetes Secret) in odpornost: časovne omejitve, omejene ponovitve (retry) in circuit breaker. | V `automation-service` izpostavi aktivna pravila prek GraphQL. V Angularju prikaže priporočilo ali obvestilo, da ni na voljo. |
+
+**Faza je končana, ko** dobiva priporočilo na podlagi dejanskih meritev in pravil. Nato preizkusiva izpad LLM-ja in posebej ustaviva `telemetry-service`. Pokaževa, da ročni vklop in urniki še delujejo ter da se priporočila po obnovitvi vrnejo.
+
+**Zahteve:** #9, #13, #17 → **skupaj 31**
+
+### Faza 4 – Od spremembe kode do javne aplikacije
+
+| Harej | Suhadolnik |
+| --- | --- |
+| Na **Microsoft Azure** postavi gručo **AKS** in **Azure Container Registry**. V GitHub Actions nastavi teste, gradnjo slik in namestitev ob spremembi v `main`. | Pripravi Helm charte za okolji `dev` in `prod` ter preveri namestitev in posodobitev s Helmom. Prvi chart lahko preizkusi takoj, ko obstaja slika `device-service`. |
+
+**Faza je končana, ko** majhno spremembo združiva v `main` in jo vidiva na javno dostopni aplikaciji. Drug po najinih navodilih ponovi postopek.
+
+**Zahteve:** #2, #4, #6, #7, #8 → **skupaj 56** (vse obvezne zahteve izpolnjene)
+
+*Neobvezno:* infrastrukturo na Azure opiševa s Terraformom (#22, +3 dodatne točke).
+
+### Faza 5 – Preverjanje in zagovor
+
+| Harej | Suhadolnik |
+| --- | --- |
+| Za `telemetry-service` in `insights-service` dopolni dokumentacijo OpenAPI (primeri uspešnih odgovorov in napak) ter končne točke za preverjanje zdravja. Pripravi prikaz spremembe nastavitve med delovanjem. | Enako za `device-service` in `automation-service`. V Helmu poveže Kubernetesove sonde (liveness, readiness) in konfiguracijo (ConfigMap, Secret). |
+
+**Faza je končana, ko** Kubernetes spremlja zdravje vseh štirih storitev, nastavitev spremeniva med delovanjem brez ponovne gradnje in preizkusiva primere iz dokumentacije API. Nato izvedeva generalko predstavitve.
+
+**Zahteve:** #5, #11, #14 → **skupaj 70**
+
+## Poročilo (40 % ocene)
+
+Poročilo piševa sproti: ob koncu vsake faze vsak opiše zahteve, ki jih je v tej fazi zaključil. Zahteva prinese točke v poročilu le, če je ustrezno opisana in analizirana. Za vsako zahtevo zapiševa:
+
+- kaj sva naredila in s katerim orodjem,
+- zakaj sva izbrala ta pristop (in kaj sva zavrnila),
+- kako sva preverila, da deluje (posnetek zaslona, ukaz, izpis),
+- omejitve in kaj bi izboljšala.
+
+Pri posameznih zahtevah ne pozabiva:
+
+- **#9** – kako je izvedena avtentikacija do LLM API-ja (API ključ v Secret).
+- **#13** – razlaga, kako izolacija storitev zmanjša vpliv napake na celoten sistem.
+- **#14** – seznam vseh konfiguracijskih parametrov vsake storitve z namenom in privzeto vrednostjo ter viri konfiguracije (okoljske spremenljivke, ConfigMap, Secret).
+
+## Končna predstavitev (40 % ocene)
+
+Kratek pregled arhitekture in demonstracija delujočega sistema. Izpostaviti morava vsaj eno zahtevo iz vsake skupine:
+
+- **konfiguracijske:** #8 Namestitev v oblak ali #6 CI/CD (sprememba v `main` → javna aplikacija),
+- **funkcionalne:** #13 Izolacija napak (izpad LLM-ja, aplikacija deluje naprej),
+- **tehnološke:** #18 NATS JetStream ali #17 GraphQL in gRPC,
+- **dodatne:** #22 Terraform, če ga izvedeva.
+
+## Rezerva in neobvezno
+
+Lotiva se jih šele, ko je faza 5 končana ali če kakšna zahteva ne bo delovala.
+
+| Zahteva | Točke | Opomba |
+| --- | --- | --- |
+| #20 Zbiranje metrik | 6 | Prometheus + Grafana; najcenejša rezerva. |
+| #19 Centralizirano beleženje dnevnikov | 6 | Fluent Bit + Loki/Grafana; zahteva tudi **opozorila** na vzorce v dnevnikih. Dokler je ne izvedeva, škatle »logs« ni na shemi. |
+| #22 Terraform | +3 | Dodatne točke, smiselno skupaj s fazo 4. |
+| Resnična naprava | – | Senzor okna prek Home Assistanta: avtomatizacija z `rest_command` pošlje spremembo na javni endpoint `device-service`. Oblak ne more sam poklicati v domače omrežje, zato mora pobudo dati Home Assistant. Ni pogoj za točke. |
