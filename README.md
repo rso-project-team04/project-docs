@@ -1,46 +1,106 @@
 # Sistem za upravljanje energije v pametnem domu
 
-### Skupina, člani:
-Skupina 4 - *__CloudForge__*: Gašper Suhadolnik, Gašper Harej
+**Skupina 4 – *CloudForge*:** Gašper Suhadolnik, Gašper Harej
 <!-- CloudForge — Built in Code. Forged in the Cloud. -->
 
+## Opis projekta
 
-### Opis projekta:
-Namen projekta je uporabnikom pametnih domov omogočiti enostaven pregled nad porabo energije in upravljanjem pametnih naprav na energetsko učinkovit način. Cilj projekta je razviti sistem, ki spremlja porabo energije, izvaja avtomatsko vklapljanje in izklapljanje naprav in podaja nasvete o možnostih zmanjšanja porabe energije. Celotna rešitev je zasnovana na cloud-native arhitekturi, kar omogoča večjo fleksibilnost, visoko razpoložljivost in neodvisno razvijanje posamezne funkcionalnosti.
+Aplikacija uporabnikom pametnega doma omogoča pregled nad porabo energije in energetsko učinkovito upravljanje naprav. Uporabnik lahko naprave ročno vklaplja in izklaplja, nastavi urnike za samodejni vklop in izklop, spremlja porabo na grafu in zahteva nasvet, kako porabo zmanjšati. Nasvet pripravi zunanji jezikovni model (LLM) na podlagi dejanskih meritev in nastavljenih urnikov.
 
-### Ogrodje in razvojno okolje
-Uporabljene tehnologije: Kubernetes, Docker, FastAPI, Spring Boot, Helm, CI/CD, Github Actions, PostgreSQL, REST API, Apache Kafka, graphQL, gRPC, Angular, VSCode.
+Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in spletnim vmesnikom, nameščena na Kubernetes v oblaku Microsoft Azure.
 
-### Shema arhitekture
-![shema](images/shema_v2.svg "Shema arhitekture")
+## Kako sistem deluje – primer z enim grelnikom
 
+1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik odpre stran *Poraba*, vmesnik prek REST dobi podatke za graf.
+2. **Samodejni izklop.** Uporabnik nastavi izklop ob 7.30. `automation-service` shrani pravilo in ob predvideni uri prek gRPC pokliče `device-service`, ki grelnik izklopi brez uporabnikovega klika.
+3. **Priporočilo.** Uporabnik klikne *Predlagaj prihranek*. `insights-service` prek gRPC pridobi povzetek porabe iz `telemetry-service`, prek GraphQL pa aktivna pravila iz `automation-service`. Oboje pošlje zunanjemu LLM API-ju in uporabniku vrne predlog. Uporabnik se sam odloči, ali bo urnik prilagodil.
 
-### Seznam funkcionalnosti mikrostoritev
-__device-service__:
-* Vklop, izklop posamezne naprave,
-* dodajanje nove naprave,
-* odstranitev naprave,
-* pregled stanja naprave (vklop, izklop, trenutna poraba energije).
+Če LLM ali `telemetry-service` nista dosegljiva, ročno upravljanje in urniki še vedno delujejo, vmesnik pa prikaže obvestilo, da priporočilo trenutno ni na voljo.
 
-__telemetry-service__:
-* Spremljanje porabe energije naprav,
-* shranjevanje podatkov o porabi energije naprav.
+## Shema arhitekture
 
-__automation-service__:
-* Avtomatični vklop ali izklop naprav ob določenih časih glede na postavljena pravila,
-* dodajanje (tudi odstranitev, enable, disable) pravil za avtomatični vklop in izklop naprav.
+![Shema arhitekture](images/arhitektura.svg "Shema arhitekture")
 
-__insights-service__:
-* Analiza porabe energije,
-* generiranje nasvetov o možnosti zmanjšanja porabe energije.
+| Povezava | Način | Namen |
+| --- | --- | --- |
+| UI → vse mikrostoritve | REST (prek Ingress) | upravljanje naprav, graf porabe, urniki, priporočila |
+| device-service → telemetry-service | NATS JetStream (dogodki) | meritve moči in spremembe stanja naprav |
+| automation-service → device-service | gRPC | vklop ali izklop naprave po urniku |
+| insights-service → telemetry-service | gRPC | povzetek porabe za priporočilo |
+| insights-service → automation-service | GraphQL | poizvedba po aktivnih pravilih |
+| insights-service → LLM API | HTTPS z API ključem | priprava priporočila |
+| Home Assistant / Raspberry Pi → device-service | REST webhook | *neobvezno:* resnični senzor (npr. odprto okno) |
 
+## Mikrostoritve in podatki
 
-### Primeri uporabe
-| #  | Ime     | Opis    | Udeležene mikrostoritve |
-| -  | ------- | ------- | - |
-| 1  | Dodajanje nove naprave | Uporabnik doda novo napravo v sistem spremljanja energije. | device-service |
-| 2  | Upravljanje naprav | Uporabnik ročno vklopi ali izklopi napravo. Pri odločitvi si lahko pomaga s trenutnim stanjem naprave (vklopljena, izklopljena, povprečna poraba), ki je prikazano na uporabniškem vmesniku. | device-service |
-| 3  | Nastavitev urnika vklopa in izklopa naprave | Uporabnik ustvari pravilo za avtomatični vklop ali izklop naprave.  | automation-service |
-| 4  | Pregled porabe posamezne naprave v določenem obdobju | Uporabnik izbere napravo s seznama in ob tem se mu prikaže graf porabe te naprave v določenem obdobju (dan, teden, mesec). | telemetry-service |
-| 5  | Predlogi za zmanjšanje porabe    | Uporabnik zahteva nasvet oz. priporočila za zmanjšanje porabe. Ob kliku na gumb, se zajamejo podatki iz telemetry-service in avtomatičnih pravil in v ustrezni obliki posredujejo LLM-u, ki vrne predloge za zmanjšanje porabe ali prilagoditev določenega pravila. | insights-service, telemetry-service, automation-service |
+| Mikrostoritev | Odgovornost | Podatkovna baza | Skrbnik |
+| --- | --- | --- | --- |
+| `device-service` | dodajanje, odstranjevanje, vklop in izklop naprav; trenutno stanje; simulator grelnika | PostgreSQL – naprave in stanja | Suhadolnik |
+| `telemetry-service` | prejemanje meritev iz NATS, shranjevanje, podatki za graf, povzetek porabe | PostgreSQL – meritve | Harej |
+| `automation-service` | urniki in pravila (dodajanje, brisanje, vklop/izklop pravila), izvajanje ob uri, GraphQL API | PostgreSQL – pravila | Suhadolnik |
+| `insights-service` | sestavljanje konteksta in klic LLM API-ja; odpornost na izpade | brez baze (priporočilo se sestavi ob zahtevi) | Harej |
+| Angular UI | strani *Naprave*, *Poraba*, *Urniki*, priporočilo | – | Suhadolnik |
 
+Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke drugih storitev dobi le prek njihovih API-jev ali dogodkov.
+
+## Primeri uporabe
+
+| # | Ime | Opis | Udeležene mikrostoritve |
+| - | --- | --- | --- |
+| 1 | Dodajanje nove naprave | Uporabnik doda novo napravo v sistem. | device-service |
+| 2 | Ročno upravljanje naprave | Uporabnik vklopi ali izklopi napravo; pri tem vidi njeno trenutno stanje in porabo. | device-service |
+| 3 | Nastavitev urnika | Uporabnik ustvari pravilo za samodejni vklop ali izklop naprave. | automation-service, device-service |
+| 4 | Pregled porabe | Uporabnik izbere napravo in obdobje (dan, teden, mesec) ter vidi graf porabe. | telemetry-service |
+| 5 | Predlogi za zmanjšanje porabe | Uporabnik zahteva nasvet; sistem združi povzetek meritev in aktivna pravila ter ju pošlje LLM-u, ki vrne predlog. | insights-service, telemetry-service, automation-service |
+
+## Tehnologije
+
+| Področje | Tehnologija |
+| --- | --- |
+| Spletni vmesnik | Angular |
+| Mikrostoritve | FastAPI, Spring Boot |
+| Podatkovne baze | PostgreSQL (ločena baza za vsako storitev) |
+| Asinhrona komunikacija | NATS JetStream |
+| Sinhrona komunikacija | REST, gRPC, GraphQL |
+| Zunanji API | LLM API |
+| Vsebniki in orkestracija | Docker, Kubernetes |
+| Oblak | Microsoft Azure – AKS, Azure Container Registry |
+| Namestitev | Helm (okolji `dev` in `prod`), GitHub Actions |
+
+## Izbrane zahteve
+
+| # | Zahteva | Točke |
+| - | --- | --- |
+| 1 | Repozitorij | 2 |
+| 2 | Mikrostoritve in cloud-native aplikacija | 5 |
+| 3 | Podatkovna baza za vsako mikrostoritev | 3 |
+| 4 | Dokumentacija | 3 |
+| 5 | Dokumentacija API | 4 |
+| 6 | Cevovod CI/CD | 6 |
+| 7 | Helm charts | 5 |
+| 8 | Namestitev v oblak (Azure) | 6 |
+| 9 | Zunanji API (LLM) | 4 |
+| 11 | Preverjanje zdravja | 5 |
+| 13 | Izolacija in toleranca napak | 6 |
+| 14 | Upravljanje s konfiguracijo | 5 |
+| 15 | Grafični vmesnik | 5 |
+| 17 | GraphQL in gRPC | 5 |
+| 18 | Event streaming (NATS JetStream) | 6 |
+| | **Skupaj** | **70** |
+
+Vse obvezne zahteve (1, 2, 3, 4, 8, 15) so vključene. Kot rezervo načrtujemo še zahtevo 20 (zbiranje metrik) in po možnosti 19 (centralizirano beleženje dnevnikov) ter dodatno zahtevo 22 (Terraform).
+
+## Strategija vej
+
+- `main` – stabilna različica; vsaka sprememba v `main` se samodejno testira in namesti v okolje `prod`.
+- `dev` – skupna razvojna veja; namešča se v okolje `dev`.
+- `feature/<opis>` – vsaka nova funkcionalnost v svoji veji, ki se prek *pull requesta* združi v `dev`. Drugi član ekipe spremembo pregleda pred združitvijo.
+- Ob koncu vsake faze se `dev` združi v `main`.
+
+## Namestitev in zagon
+
+Navodila za lokalni zagon (Docker Compose) in namestitev na Kubernetes s Helmom bodo v repozitoriju s kodo; povezavo dodamo, ko bo repozitorij ustvarjen.
+
+## Razvojni načrt
+
+Faze razvoja, delitev dela in merila, kdaj je posamezna faza končana: [docs/razvojni-nacrt.md](docs/razvojni-nacrt.md).
