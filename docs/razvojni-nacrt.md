@@ -16,19 +16,18 @@ Načrt je razdeljen na faze, ne na tedne. Ko je skupni preizkus faze uspešen, t
 
 Preden začneva, se dogovoriva samo o dveh stvareh. Potem lahko vsak dela sam s testnimi podatki.
 
-**1. Dogodek meritve na NATS** (subject `telemetry.power.<deviceId>`):
+**1. Sporočila na NATS** so opisana v [pogodbe.md](pogodbe.md).
 
-Oblika sporočil prek NATS je opisana v [pogodbe.md](pogodbe.md).
-
-**2. Odgovor REST za graf** (`GET /api/telemetry/devices/{deviceId}/power?from=...&to=...&interval=1h`):
+**2. Odgovor REST za graf** (`GET /api/telemetry/devices/{deviceId}/metrics/{metric}?from=...&to=...&interval=1h`):
 
 ```json
 {
-  "deviceId": "heater-1",
+  "deviceId": "grelnik-1",
+  "metric": "power",
   "unit": "W",
   "points": [
-    { "t": "2026-12-01T17:00:00Z", "powerW": 0 },
-    { "t": "2026-12-01T18:00:00Z", "powerW": 1850 }
+    { "t": "2026-12-01T17:00:00Z", "value": 0 },
+    { "t": "2026-12-01T18:00:00Z", "value": 1850 }
   ]
 }
 ```
