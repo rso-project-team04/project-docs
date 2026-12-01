@@ -18,14 +18,7 @@ Preden začneva, se dogovoriva samo o dveh stvareh. Potem lahko vsak dela sam s 
 
 **1. Dogodek meritve na NATS** (subject `telemetry.power.<deviceId>`):
 
-```json
-{
-  "eventId": "6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05",
-  "deviceId": "heater-1",
-  "timestamp": "2026-12-01T18:00:00Z",
-  "powerW": 1850
-}
-```
+Oblika sporočil prek NATS je opisana v [pogodbe.md](pogodbe.md).
 
 **2. Odgovor REST za graf** (`GET /api/telemetry/devices/{deviceId}/power?from=...&to=...&interval=1h`):
 
