@@ -1,6 +1,6 @@
-# Sporočila prek NATS
+# Pogodbe med storitvami
 
-Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream. Če kaj spreminjamo, najprej popravimo ta dokument (PR), potem kodo. Pri novi metriki ali lastnosti najprej posodobimo storitev, ki bere, šele nato device-service, sicer bralec nova sporočila zavrže. Če kaj preimenujemo ali odstranimo, povečamo `schemaVersion`.
+Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in kako vmesnik dobi podatke za grafe. Če kaj spreminjamo, najprej popravimo ta dokument (PR), potem kodo. Pri novi metriki ali lastnosti najprej posodobimo storitev, ki bere, šele nato device-service, sicer bralec nova sporočila zavrže. Če kaj preimenujemo ali odstranimo, povečamo `schemaVersion`.
 
 ## Meritve in stanja
 
@@ -47,7 +47,7 @@ Subject: `telemetry.<deviceId>.<metric>`
 
 Enot ne pošiljamo, veljajo te iz tabele. `measuredAt` je čas meritve, ne čas pošiljanja.
 
-Simuliran grelnik pošlje `power` vsakih 5 s, tudi ko je izklopljen (takrat `0`). Senzorji iz Home Assistanta pošljejo meritev, ko se vrednost spremeni.
+Vsaka meritev se pošlje takoj, ko se vrednost spremeni, in vsaj vsako minuto, tudi če se ni spremenila. Tako so v grafu podatki za vsak interval. Simuliran grelnik pošilja `power` vsakih 5 s, tudi ko je izklopljen (takrat `0`).
 
 ## Sprememba stanja
 
@@ -76,3 +76,49 @@ Subject: `device.<deviceId>.state.<attribute>`
 - `device` – nekdo je pritisnil gumb na sami napravi
 
 device-service pošlje dogodek šele, ko je sprememba izvedena in shranjena v njegovi bazi. Za vsako spremenjeno lastnost gre svoj dogodek (luč vklopljena na 70 % = dva dogodka). Če se nič ne spremeni, ni dogodka.
+
+## REST za grafe (telemetry-service)
+
+```
+GET /api/telemetry/devices/{deviceId}/metrics/{metric}?from=…&to=…&interval=…
+GET /api/telemetry/devices/{deviceId}/state/{attribute}?from=…&to=…
+```
+
+- `from` in `to` sta obvezna, v UTC. Obdobje je lahko dolgo največ 31 dni.
+- `interval` je `5m`, `1h` ali `1d` in se uporablja samo pri `power`, `temperature` in `humidity`. Intervali se štejejo od `from`, zato vmesnik za dnevni pogled pošlje lokalno polnoč (v UTC) in dnevi se ujemajo.
+
+Odgovor:
+
+```json
+{
+  "unit": "W",
+  "points": [
+    { "t": "2026-12-01T17:00:00Z", "value": 0 },
+    { "t": "2026-12-01T18:00:00Z", "value": 1850 }
+  ]
+}
+```
+
+| vrednosti | kaj je v `points` | kako se riše |
+| --- | --- | --- |
+| `power`, `temperature`, `humidity` | povprečje za vsak interval, `t` je začetek intervala; intervala brez meritev ni | črta |
+| `contact`, `on`, `brightness` | vse spremembe v obdobju; prva točka je stanje ob `from`, če je znano | stopnice; zadnja vrednost velja do `to` |
+
+Točke so urejene po času. `unit` je enota iz zgornjih tabel, pri da/ne vrednostih je `null`.
+
+Primer za okno:
+
+```json
+{
+  "unit": null,
+  "points": [
+    { "t": "2026-12-01T00:00:00Z", "value": false },
+    { "t": "2026-12-01T18:02:11Z", "value": true },
+    { "t": "2026-12-01T18:20:40Z", "value": false }
+  ]
+}
+```
+
+Napake:
+- naprava brez podatkov → `200` s prazno `points` (telemetry-service ne ve, katere naprave obstajajo)
+- neznana metrika ali lastnost, `from` za `to`, obdobje daljše od 31 dni, manjkajoč ali napačen `interval` → `400`

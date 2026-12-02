@@ -10,29 +10,18 @@ Načrt je razdeljen na faze, ne na tedne. Ko je skupni preizkus faze uspešen, t
 | --- | --- | --- |
 | Mikrostoritve | `telemetry-service`, `insights-service` | `device-service`, `automation-service` |
 | Infrastruktura | NATS JetStream, Azure (AKS, ACR), GitHub Actions | Helm charti (`dev`, `prod`), sonde in konfiguracija v Helmu |
-| Vmesnik | – | Angular (Naprave, Poraba, Urniki, priporočilo) |
+| Vmesnik | – | Angular (Naprave, Meritve, Urniki, priporočilo) |
 
 ## Prvi skupni dogovor
 
 Preden začneva, se dogovoriva samo o dveh stvareh. Potem lahko vsak dela sam s testnimi podatki.
 
-**1. Sporočila na NATS** so opisana v [pogodbe.md](pogodbe.md).
+1. sporočila na NATS,
+2. REST za grafe v `telemetry-service`.
 
-**2. Odgovor REST za graf** (`GET /api/telemetry/devices/{deviceId}/metrics/{metric}?from=...&to=...&interval=1h`):
+Oboje je v [pogodbe.md](pogodbe.md).
 
-```json
-{
-  "deviceId": "grelnik-1",
-  "metric": "power",
-  "unit": "W",
-  "points": [
-    { "t": "2026-12-01T17:00:00Z", "value": 0 },
-    { "t": "2026-12-01T18:00:00Z", "value": 1850 }
-  ]
-}
-```
-
-Suhadolnik nato riše graf s testnimi podatki, Harej pa razvija `telemetry-service` s testnim dogodkom. Ponovno se usedeva skupaj, ko simulator pošlje prvo meritev v `telemetry-service`.
+Suhadolnik nato riše grafe s testnimi podatki, Harej pa razvija `telemetry-service` s testnim dogodkom. Ponovno se usedeva skupaj, ko simulator pošlje prvo meritev v `telemetry-service`.
 
 ## Faze
 
@@ -40,7 +29,7 @@ Suhadolnik nato riše graf s testnimi podatki, Harej pa razvija `telemetry-servi
 
 | Harej | Suhadolnik |
 | --- | --- |
-| Postavi NATS JetStream, sprejme testno meritev, jo shrani v bazo `telemetry-service` in izpostavi REST za graf. Uredi dostop do Azure (Azure for Students) in preveri kredite. | Naredi `device-service` z napravo in simulatorjem grelnika ter strani *Naprave* in *Poraba* v Angularju. |
+| Postavi NATS JetStream, sprejme testne meritve, jih shrani v bazo `telemetry-service` in izpostavi REST za grafe. Uredi dostop do Azure (Azure for Students) in preveri kredite. | Naredi `device-service` z napravami in simulatorjem naprav ter strani *Naprave* in *Meritve* v Angularju. |
 
 **Faza je končana, ko** v brskalniku vklopiva grelnik in na grafu vidiva njegovo novo meritev. README v repozitoriju s kodo ima navodila za lokalni zagon, veje `main` in `dev` pa obstajata.
 
@@ -50,7 +39,7 @@ Suhadolnik nato riše graf s testnimi podatki, Harej pa razvija `telemetry-servi
 
 | Harej | Suhadolnik |
 | --- | --- |
-| V `telemetry-service` pripravi gRPC metodo za povzetek porabe (uporabil jo bo `insights-service`). | Naredi pravila v `automation-service`, njihovo shranjevanje in klic gRPC v `device-service` za vklop/izklop. Doda stran *Urniki*. |
+| V `telemetry-service` pripravi gRPC metodo za povzetek meritev (uporabil jo bo `insights-service`). | Naredi pravila v `automation-service`, njihovo shranjevanje in klic gRPC v `device-service` za vklop/izklop. Doda stran *Urniki*. |
 
 **Faza je končana, ko** nastaviva uro in se grelnik sam izklopi. Pokaževa tudi, da vse tri storitve s trajnimi podatki berejo in pišejo vsaka v svojo bazo.
 
@@ -121,4 +110,4 @@ Lotiva se jih šele, ko je faza 5 končana ali če kakšna zahteva ne bo deloval
 | #20 Zbiranje metrik | 6 | Prometheus + Grafana; najcenejša rezerva. |
 | #19 Centralizirano beleženje dnevnikov | 6 | Fluent Bit + Loki/Grafana; zahteva tudi **opozorila** na vzorce v dnevnikih. Dokler je ne izvedeva, škatle »logs« ni na shemi. |
 | #22 Terraform | +3 | Dodatne točke, smiselno skupaj s fazo 4. |
-| Resnična naprava | – | Senzor okna prek Home Assistanta: avtomatizacija z `rest_command` pošlje spremembo na javni endpoint `device-service`. Oblak ne more sam poklicati v domače omrežje, zato mora pobudo dati Home Assistant. Ni pogoj za točke. |
+| Resnična naprava | – | Senzor okna prek Home Assistanta: avtomatizacija z `rest_command` pošlje vrednost na javni endpoint `device-service` ob spremembi in vsaj vsako minuto. Oblak ne more sam poklicati v domače omrežje, zato mora pobudo dati Home Assistant. Ni pogoj za točke. |

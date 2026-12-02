@@ -5,13 +5,13 @@
 
 ## Opis projekta
 
-Aplikacija uporabnikom pametnega doma omogoča pregled nad porabo energije in energetsko učinkovito upravljanje naprav. Uporabnik lahko naprave ročno vklaplja in izklaplja, nastavi urnike za samodejni vklop in izklop, spremlja porabo na grafu in zahteva nasvet, kako porabo zmanjšati. Nasvet pripravi zunanji jezikovni model (LLM) na podlagi dejanskih meritev in nastavljenih urnikov.
+Aplikacija uporabnikom pametnega doma omogoča pregled nad porabo energije in energetsko učinkovito upravljanje naprav. Uporabnik lahko naprave ročno vklaplja in izklaplja, nastavi urnike za samodejni vklop in izklop, spremlja porabo in druge meritve na grafih in zahteva nasvet, kako porabo zmanjšati. Nasvet pripravi zunanji jezikovni model (LLM) na podlagi dejanskih meritev in nastavljenih urnikov.
 
 Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in spletnim vmesnikom, nameščena na Kubernetes v oblaku Microsoft Azure.
 
 ## Kako sistem deluje – primer z enim grelnikom
 
-1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik odpre stran *Poraba*, vmesnik prek REST dobi podatke za graf.
+1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik odpre stran *Meritve*, vmesnik prek REST dobi podatke za graf.
 2. **Samodejni izklop.** Uporabnik nastavi izklop ob 7.30. `automation-service` shrani pravilo in ob predvideni uri prek gRPC pokliče `device-service`, ki grelnik izklopi brez uporabnikovega klika.
 3. **Priporočilo.** Uporabnik klikne *Predlagaj prihranek*. `insights-service` prek gRPC pridobi povzetek porabe iz `telemetry-service`, prek GraphQL pa aktivna pravila iz `automation-service`. Oboje pošlje zunanjemu LLM API-ju in uporabniku vrne predlog. Uporabnik se sam odloči, ali bo urnik prilagodil.
 
@@ -23,10 +23,10 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 | Povezava | Način | Namen |
 | --- | --- | --- |
-| UI → vse mikrostoritve | REST (prek Ingress) | upravljanje naprav, graf porabe, urniki, priporočila |
-| device-service → telemetry-service | NATS JetStream (dogodki) | meritve moči in spremembe stanja naprav |
+| UI → vse mikrostoritve | REST (prek Ingress) | upravljanje naprav, grafi meritev, urniki, priporočila |
+| device-service → telemetry-service | NATS JetStream (dogodki) | meritve in spremembe stanja naprav ([pogodbe.md](docs/pogodbe.md)) |
 | automation-service → device-service | gRPC | vklop ali izklop naprave po urniku |
-| insights-service → telemetry-service | gRPC | povzetek porabe za priporočilo |
+| insights-service → telemetry-service | gRPC | povzetek meritev za priporočilo |
 | insights-service → automation-service | GraphQL | poizvedba po aktivnih pravilih |
 | insights-service → LLM API | HTTPS z API ključem | priprava priporočila |
 | Home Assistant / Raspberry Pi → device-service | REST webhook | *neobvezno:* resnični senzor (npr. odprto okno) |
@@ -35,11 +35,11 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 | Mikrostoritev | Odgovornost | Podatkovna baza | Skrbnik |
 | --- | --- | --- | --- |
-| `device-service` | dodajanje, odstranjevanje, vklop in izklop naprav; trenutno stanje; simulator grelnika | PostgreSQL – naprave in stanja | Suhadolnik |
-| `telemetry-service` | prejemanje meritev iz NATS, shranjevanje, podatki za graf, povzetek porabe | PostgreSQL – meritve | Harej |
+| `device-service` | dodajanje, odstranjevanje, vklop in izklop naprav; trenutno stanje; simulator naprav | PostgreSQL – naprave in stanja | Suhadolnik |
+| `telemetry-service` | prejemanje meritev in sprememb stanja iz NATS, shranjevanje, podatki za grafe, povzetek meritev | PostgreSQL – meritve in stanja | Harej |
 | `automation-service` | urniki in pravila (dodajanje, brisanje, vklop/izklop pravila), izvajanje ob uri, GraphQL API | PostgreSQL – pravila | Suhadolnik |
 | `insights-service` | sestavljanje konteksta in klic LLM API-ja; odpornost na izpade | brez baze (priporočilo se sestavi ob zahtevi) | Harej |
-| Angular UI | strani *Naprave*, *Poraba*, *Urniki*, priporočilo | – | Suhadolnik |
+| Angular UI | strani *Naprave*, *Meritve*, *Urniki*, priporočilo | – | Suhadolnik |
 
 Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke drugih storitev dobi le prek njihovih API-jev ali dogodkov.
 
@@ -50,7 +50,7 @@ Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke 
 | 1 | Dodajanje nove naprave | Uporabnik doda novo napravo v sistem. | device-service |
 | 2 | Ročno upravljanje naprave | Uporabnik vklopi ali izklopi napravo; pri tem vidi njeno trenutno stanje in porabo. | device-service |
 | 3 | Nastavitev urnika | Uporabnik ustvari pravilo za samodejni vklop ali izklop naprave. | automation-service, device-service |
-| 4 | Pregled porabe | Uporabnik izbere napravo in obdobje (dan, teden, mesec) ter vidi graf porabe. | telemetry-service |
+| 4 | Pregled meritev | Uporabnik izbere napravo in obdobje (dan, teden, mesec) ter vidi grafe njenih meritev (npr. poraba, temperatura, okno). | telemetry-service |
 | 5 | Predlogi za zmanjšanje porabe | Uporabnik zahteva nasvet; sistem združi povzetek meritev in aktivna pravila ter ju pošlje LLM-u, ki vrne predlog. | insights-service, telemetry-service, automation-service |
 
 ## Tehnologije
