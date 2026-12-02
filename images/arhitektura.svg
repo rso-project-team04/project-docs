@@ -5,9 +5,9 @@
 <text x="270" y="135" font-size="14" font-weight="bold" text-anchor="start" fill="#0078d4" >Microsoft Azure – AKS (Kubernetes)</text>
 <rect x="400" y="150" width="200" height="54" rx="8" fill="#eaf7ea" stroke="#2e8b57" stroke-width="1.6"/>
 <text x="500.0" y="173.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#222" >Angular UI</text>
-<text x="500.0" y="191.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#444" >strani: Naprave, Meritve, Urniki</text>
+<text x="500.0" y="191.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#444" >strani: Naprave, Poraba, Urniki</text>
 <polyline points="500,204 500,248" fill="none" stroke="#333" stroke-width="1.6" marker-end="url(#arr)"/>
-<text x="510" y="232" font-size="12" font-weight="normal" text-anchor="start" fill="#222" >REST (prek Ingress)</text>
+<text x="510" y="232" font-size="12" font-weight="normal" text-anchor="start" fill="#222" >REST (prek Gateway API)</text>
 <rect x="50" y="250" width="890" height="450" rx="10" fill="none" stroke="#888" stroke-width="1.2" stroke-dasharray="5,4"/>
 <text x="65" y="272" font-size="12" font-weight="bold" text-anchor="start" fill="#666" >mikrostoritve</text>
 <path d="M65,338 L65,386 A52.5,8 0 0 0 170,386 L170,338" fill="#fff4e0" stroke="#c98a12" stroke-width="1.5"/>

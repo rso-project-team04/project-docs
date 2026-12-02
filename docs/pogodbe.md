@@ -1,83 +1,116 @@
 # Pogodbe med storitvami
 
-Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in kako vmesnik dobi podatke za grafe. Če kaj spreminjamo, najprej popravimo ta dokument (PR), potem kodo. Pri novi metriki ali lastnosti najprej posodobimo storitev, ki bere, šele nato device-service, sicer bralec nova sporočila zavrže. Če kaj preimenujemo ali odstranimo, povečamo `schemaVersion`.
+Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in katere klice REST uporablja vmesnik za grafe in porabo. Strojno berljiva pogodba za dogodke je v [asyncapi.yaml](asyncapi.yaml), za REST pa v OpenAPI vsake storitve.
+
+Če kaj spreminjamo, najprej popravimo ta dokument in `asyncapi.yaml` (PR), šele nato kodo. Dodajamo, ne spreminjamo: novo polje, metrika ali lastnost ne potrebuje nove verzije. Če kaj preimenujemo, odstranimo ali spremenimo tip, dobi dogodek novo verzijo (`.v1` → `.v2`) in nekaj časa objavljamo obe.
 
 ## Meritve in stanja
 
-Imamo dve vrsti sporočil:
+Imamo dve vrsti dogodkov:
 
 - **meritev** – nekaj, kar naprava samo izmeri: moč, temperatura, vlaga, ali je okno odprto
 - **sprememba stanja** – nekaj, kar lahko nastavimo: vklop/izklop, svetlost. Pri tem vedno zapišemo, kdo je spremembo sprožil.
 
 Če dodajamo novo vrednost: če jo lahko nastaviš z ukazom, je stanje, drugače je meritev.
 
-Oboje objavlja samo device-service.
+Oboje objavlja samo device-service. Ukazi (vklopi, nastavi svetlost) ne gredo prek NATS, ampak neposredno v device-service (REST iz vmesnika, gRPC iz automation-service).
 
-## Splošno
+## Oblika: CloudEvents
 
-- JSON, imena polj v camelCase
-- `schemaVersion` je zaenkrat `1`
-- `eventId` je UUID, ki ga ustvari pošiljatelj. Isti ID gre tudi v glavo `Nats-Msg-Id`, da JetStream zavrže dvojnike.
-- čas je v UTC, npr. `2026-12-01T18:00:00Z`
-- `deviceId` sme vsebovati samo `a-z`, `0-9`, `_` in `-` (do 64 znakov). Pika ni dovoljena, ker bi pokvarila subject. device-service to preveri, ko se naprava ustvari, in vrne `400`.
-- `deviceId` in ime metrike/lastnosti v subjectu se morata ujemati s tistim v JSON-u
-- objavljamo z JetStream publish (počaka, da stream sporočilo shrani); če ne uspe, ga ponovimo z istim `eventId`
+Vsak dogodek je [CloudEvent 1.0](https://cloudevents.io) v JSON obliki.
+
+| polje | vsebina |
+| --- | --- |
+| `specversion` | `"1.0"` |
+| `type` | ime dogodka v pretekliku z verzijo, npr. `si.rso.energija.MeritevIzmerjena.v1` |
+| `source` | `/device-service` |
+| `id` | UUID, ki ga ustvari pošiljatelj; isti gre v glavo `Nats-Msg-Id`, da JetStream zavrže dvojnike |
+| `time` | kdaj je bilo izmerjeno oziroma kdaj se je stanje spremenilo (ne čas pošiljanja), UTC, npr. `2026-12-01T18:00:00Z` |
+| `subject` | `deviceId` |
+| `datacontenttype` | `application/json` |
+| `data` | vsebina dogodka (spodaj) |
+
+`deviceId` sme vsebovati samo `a-z`, `0-9`, `_` in `-` (do 64 znakov). Pika ni dovoljena, ker bi pokvarila NATS subject. device-service to preveri, ko se naprava ustvari, in vrne `400`.
+
+`subject`, metrika oziroma lastnost v NATS subjectu se morajo ujemati s tistimi v dogodku.
+
+### Objava brez izgube
+
+device-service spremembo in dogodek zapiše v isti transakciji (tabela `outbox`), ločen proces pa dogodke iz te tabele objavi na NATS z JetStream publish. Če objava ne uspe, jo ponovi z istim `id`. Tako se dogodek ne izgubi, tudi če se storitev sesuje takoj po zapisu v bazo. Podrobnosti so v [ADR-0004](adr/0004-transakcijski-outbox.md).
 
 ## Meritev
 
-Subject: `telemetry.<deviceId>.<metric>`
+NATS subject: `telemetry.<deviceId>.<metric>`
 
 ```json
 {
-  "schemaVersion": 1,
-  "eventId": "6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05",
-  "deviceId": "grelnik-1",
-  "metric": "power",
-  "value": 1850,
-  "measuredAt": "2026-12-01T18:00:00Z"
+  "specversion": "1.0",
+  "type": "si.rso.energija.MeritevIzmerjena.v1",
+  "source": "/device-service",
+  "id": "6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05",
+  "time": "2026-12-01T18:00:00Z",
+  "subject": "grelnik-1",
+  "datacontenttype": "application/json",
+  "data": { "metric": "power", "value": 1850, "unit": "W" }
 }
 ```
 
-| metric | value | enota |
+`data`:
+- `metric` – ime metrike, male črke, številke in `_`
+- `value` – število ali `true`/`false`
+- `unit` – enota, pri da/ne vrednostih `null`
+
+Metrike, ki jih trenutno pošiljamo:
+
+| metric | value | unit |
 | --- | --- | --- |
-| `power` | število ≥ 0 | W |
-| `temperature` | število | °C |
-| `humidity` | število 0–100 | % |
-| `contact` | `true` = odprto, `false` = zaprto | – |
+| `power` | število ≥ 0 | `W` |
+| `temperature` | število | `°C` |
+| `humidity` | število 0–100 | `%` |
+| `contact` | `true` = odprto, `false` = zaprto | `null` |
 
-Enot ne pošiljamo, veljajo te iz tabele. `measuredAt` je čas meritve, ne čas pošiljanja.
+telemetry-service tega seznama ne preverja. Sprejme vsako metriko s pravilno obliko, zato nova metrika pomeni spremembo samo v device-service.
 
-Vsaka meritev se pošlje takoj, ko se vrednost spremeni, in vsaj vsako minuto, tudi če se ni spremenila. Tako so v grafu podatki za vsak interval. Simuliran grelnik pošilja `power` vsakih 5 s, tudi ko je izklopljen (takrat `0`).
+Vsaka meritev se pošlje takoj, ko se vrednost spremeni, in vsaj vsako minuto, tudi če se ni spremenila. Simuliran grelnik pošilja `power` vsakih 5 s, tudi ko je izklopljen (takrat `0`).
 
 ## Sprememba stanja
 
-Subject: `device.<deviceId>.state.<attribute>`
+NATS subject: `device.<deviceId>.state.<attribute>`
 
 ```json
 {
-  "schemaVersion": 1,
-  "eventId": "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f",
-  "deviceId": "grelnik-1",
-  "attribute": "on",
-  "value": false,
-  "trigger": "automation",
-  "occurredAt": "2026-12-02T07:30:00Z"
+  "specversion": "1.0",
+  "type": "si.rso.energija.StanjeNapraveSpremenjeno.v1",
+  "source": "/device-service",
+  "id": "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f",
+  "time": "2026-12-02T07:30:00Z",
+  "subject": "grelnik-1",
+  "datacontenttype": "application/json",
+  "data": { "attribute": "on", "value": false, "unit": null, "trigger": "automation" }
 }
 ```
 
-| attribute | value |
-| --- | --- |
-| `on` | `true` / `false` |
-| `brightness` | celo število 0–100 (%) |
+`data`:
+- `attribute` – ime lastnosti, male črke, številke in `_`
+- `value` – nova vrednost, število ali `true`/`false`
+- `unit` – enota, pri da/ne vrednostih `null`
+- `trigger` – kdo je sprožil spremembo:
+  - `user` – uporabnik v aplikaciji
+  - `automation` – urnik iz automation-service
+  - `device` – nekdo je pritisnil gumb na sami napravi
 
-`trigger` je lahko:
-- `user` – uporabnik v aplikaciji
-- `automation` – urnik iz automation-service
-- `device` – nekdo je pritisnil gumb na sami napravi
+Lastnosti, ki jih trenutno pošiljamo:
 
-device-service pošlje dogodek šele, ko je sprememba izvedena in shranjena v njegovi bazi. Za vsako spremenjeno lastnost gre svoj dogodek (luč vklopljena na 70 % = dva dogodka). Če se nič ne spremeni, ni dogodka.
+| attribute | value | unit |
+| --- | --- | --- |
+| `on` | `true` / `false` | `null` |
+| `brightness` | celo število 0–100 | `%` |
 
-## REST za grafe (telemetry-service)
+Za vsako spremenjeno lastnost gre svoj dogodek (luč vklopljena na 70 % = dva dogodka). Če se nič ne spremeni, ni dogodka.
+
+## REST: telemetry-service
+
+### Grafi ene naprave
 
 ```
 GET /api/telemetry/devices/{deviceId}/metrics/{metric}?from=…&to=…&interval=…
@@ -85,9 +118,7 @@ GET /api/telemetry/devices/{deviceId}/state/{attribute}?from=…&to=…
 ```
 
 - `from` in `to` sta obvezna, v UTC. Obdobje je lahko dolgo največ 31 dni.
-- `interval` je `5m`, `1h` ali `1d` in se uporablja samo pri `power`, `temperature` in `humidity`. Intervali se štejejo od `from`, zato vmesnik za dnevni pogled pošlje lokalno polnoč (v UTC) in dnevi se ujemajo.
-
-Odgovor:
+- `interval` je `5m`, `1h` ali `1d` in se uporablja samo pri številskih meritvah. Intervali se štejejo od `from`, zato vmesnik za dnevni pogled pošlje lokalno polnoč (v UTC) in dnevi se ujemajo.
 
 ```json
 {
@@ -99,26 +130,54 @@ Odgovor:
 }
 ```
 
-| vrednosti | kaj je v `points` | kako se riše |
+| kaj | kaj je v `points` | kako se riše |
 | --- | --- | --- |
-| `power`, `temperature`, `humidity` | povprečje za vsak interval, `t` je začetek intervala; intervala brez meritev ni | črta |
-| `contact`, `on`, `brightness` | vse spremembe v obdobju; prva točka je stanje ob `from`, če je znano | stopnice; zadnja vrednost velja do `to` |
+| številska meritev (`power`, `temperature`, `humidity`) | povprečje za vsak interval, `t` je začetek intervala; intervala brez meritev ni | črta |
+| da/ne meritev (`contact`) in vsa stanja (`on`, `brightness`) | vse spremembe v obdobju; prva točka je stanje ob `from`, če je znano | stopnice; zadnja vrednost velja do `to` |
 
-Točke so urejene po času. `unit` je enota iz zgornjih tabel, pri da/ne vrednostih je `null`.
+Točke so urejene po času. `unit` je enota iz dogodkov.
 
-Primer za okno:
+### Poraba
+
+```
+GET /api/telemetry/energy?from=…&to=…&interval=1h|1d
+```
+
+Poraba v kWh za vse naprave, ki pošiljajo `power`. telemetry-service jo izračuna iz meritev moči.
 
 ```json
 {
-  "unit": null,
-  "points": [
-    { "t": "2026-12-01T00:00:00Z", "value": false },
-    { "t": "2026-12-01T18:02:11Z", "value": true },
-    { "t": "2026-12-01T18:20:40Z", "value": false }
+  "unit": "kWh",
+  "devices": [
+    {
+      "deviceId": "grelnik-1",
+      "points": [
+        { "t": "2026-12-01T00:00:00Z", "value": 12.4 },
+        { "t": "2026-12-02T00:00:00Z", "value": 9.8 }
+      ]
+    }
   ]
 }
 ```
 
-Napake:
-- naprava brez podatkov → `200` s prazno `points` (telemetry-service ne ve, katere naprave obstajajo)
-- neznana metrika ali lastnost, `from` za `to`, obdobje daljše od 31 dni, manjkajoč ali napačen `interval` → `400`
+Stran *Poraba* iz tega sešteje porabo doma, razdelitev po vrstah naprav pa naredi s seznamom naprav iz device-service. telemetry-service ne ve, katere vrste so naprave.
+
+### Napake
+
+- naprava ali obdobje brez podatkov → `200` s prazno `points` oziroma `devices`
+- napačni parametri → `400`
+
+Napake so v obliki Problem Details ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)), `Content-Type: application/problem+json`:
+
+```json
+{ "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "interval mora biti 5m, 1h ali 1d" }
+```
+
+## Pravila za vse klice med storitvami
+
+- pogodba je v repozitoriju: OpenAPI za REST, `.proto` za gRPC, SDL za GraphQL, AsyncAPI za dogodke
+- vsak klic ima časovno omejitev
+- napake REST so Problem Details, napake gRPC so statusi gRPC
+- `POST`, ki nekaj spremeni, sprejme glavo `Idempotency-Key`
+- gRPC v Kubernetes gre prek headless Service
+- GraphQL ima omejeno globino poizvedb

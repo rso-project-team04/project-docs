@@ -1,0 +1,180 @@
+asyncapi: 3.0.0
+info:
+  title: Energija sistem - dogodki naprav
+  version: 1.0.0
+  description: >
+    Dogodki, ki jih device-service objavlja na NATS JetStream.
+    Opis z razlago je v pogodbe.md.
+
+defaultContentType: application/cloudevents+json
+
+servers:
+  lokalno:
+    host: localhost:4222
+    protocol: nats
+    description: NATS z JetStreamom za lokalni razvoj
+
+channels:
+  meritve:
+    address: telemetry.{deviceId}.{metric}
+    description: Meritve naprav. Stream TELEMETRY.
+    parameters:
+      deviceId:
+        $ref: '#/components/parameters/deviceId'
+      metric:
+        description: Ime metrike, npr. power, temperature, humidity, contact.
+    messages:
+      MeritevIzmerjena:
+        $ref: '#/components/messages/MeritevIzmerjena'
+
+  stanja:
+    address: device.{deviceId}.state.{attribute}
+    description: Spremembe stanja naprav. Stream DEVICE_EVENTS.
+    parameters:
+      deviceId:
+        $ref: '#/components/parameters/deviceId'
+      attribute:
+        description: Ime lastnosti, npr. on, brightness.
+    messages:
+      StanjeNapraveSpremenjeno:
+        $ref: '#/components/messages/StanjeNapraveSpremenjeno'
+
+operations:
+  objaviMeritev:
+    action: send
+    channel:
+      $ref: '#/channels/meritve'
+    messages:
+      - $ref: '#/channels/meritve/messages/MeritevIzmerjena'
+
+  objaviSpremembaStanja:
+    action: send
+    channel:
+      $ref: '#/channels/stanja'
+    messages:
+      - $ref: '#/channels/stanja/messages/StanjeNapraveSpremenjeno'
+
+components:
+  parameters:
+    deviceId:
+      description: ID naprave, samo a-z, 0-9, _ in -, do 64 znakov.
+
+  messages:
+    MeritevIzmerjena:
+      name: MeritevIzmerjena
+      title: Meritev izmerjena
+      headers:
+        $ref: '#/components/schemas/NatsGlave'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type:
+                const: si.rso.energija.MeritevIzmerjena.v1
+              data:
+                $ref: '#/components/schemas/Meritev'
+      examples:
+        - name: moc-grelnika
+          payload:
+            specversion: '1.0'
+            type: si.rso.energija.MeritevIzmerjena.v1
+            source: /device-service
+            id: 6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05
+            time: '2026-12-01T18:00:00Z'
+            subject: grelnik-1
+            datacontenttype: application/json
+            data:
+              metric: power
+              value: 1850
+              unit: W
+
+    StanjeNapraveSpremenjeno:
+      name: StanjeNapraveSpremenjeno
+      title: Stanje naprave spremenjeno
+      headers:
+        $ref: '#/components/schemas/NatsGlave'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type:
+                const: si.rso.energija.StanjeNapraveSpremenjeno.v1
+              data:
+                $ref: '#/components/schemas/SpremembaStanja'
+      examples:
+        - name: urnik-izklopi-grelnik
+          payload:
+            specversion: '1.0'
+            type: si.rso.energija.StanjeNapraveSpremenjeno.v1
+            source: /device-service
+            id: b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f
+            time: '2026-12-02T07:30:00Z'
+            subject: grelnik-1
+            datacontenttype: application/json
+            data:
+              attribute: 'on'
+              value: false
+              unit: null
+              trigger: automation
+
+  schemas:
+    NatsGlave:
+      type: object
+      required: [Nats-Msg-Id]
+      properties:
+        Nats-Msg-Id:
+          type: string
+          description: Enako kot id dogodka; JetStream v 2 minutah zavrže dvojnike.
+
+    CloudEvent:
+      type: object
+      required: [specversion, type, source, id, time, subject, datacontenttype, data]
+      properties:
+        specversion:
+          const: '1.0'
+        type:
+          type: string
+        source:
+          const: /device-service
+        id:
+          type: string
+          format: uuid
+        time:
+          type: string
+          format: date-time
+        subject:
+          type: string
+          pattern: '^[a-z0-9_-]{1,64}$'
+        datacontenttype:
+          const: application/json
+        data:
+          type: object
+
+    Meritev:
+      type: object
+      required: [metric, value, unit]
+      properties:
+        metric:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+        value:
+          type: [number, boolean]
+        unit:
+          type: [string, 'null']
+
+    SpremembaStanja:
+      type: object
+      required: [attribute, value, unit, trigger]
+      properties:
+        attribute:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*$'
+        value:
+          type: [number, boolean]
+        unit:
+          type: [string, 'null']
+        trigger:
+          type: string
+          enum: [user, automation, device]

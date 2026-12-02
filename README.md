@@ -11,7 +11,7 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 ## Kako sistem deluje – primer z enim grelnikom
 
-1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik odpre stran *Meritve*, vmesnik prek REST dobi podatke za graf.
+1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik v vmesniku odpre grelnik, vmesnik prek REST dobi podatke za graf, na strani *Poraba* pa vidi porabo v kWh.
 2. **Samodejni izklop.** Uporabnik nastavi izklop ob 7.30. `automation-service` shrani pravilo in ob predvideni uri prek gRPC pokliče `device-service`, ki grelnik izklopi brez uporabnikovega klika.
 3. **Priporočilo.** Uporabnik klikne *Predlagaj prihranek*. `insights-service` prek gRPC pridobi povzetek porabe iz `telemetry-service`, prek GraphQL pa aktivna pravila iz `automation-service`. Oboje pošlje zunanjemu LLM API-ju in uporabniku vrne predlog. Uporabnik se sam odloči, ali bo urnik prilagodil.
 
@@ -23,8 +23,8 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 | Povezava | Način | Namen |
 | --- | --- | --- |
-| UI → vse mikrostoritve | REST (prek Ingress) | upravljanje naprav, grafi meritev, urniki, priporočila |
-| device-service → telemetry-service | NATS JetStream (dogodki) | meritve in spremembe stanja naprav ([pogodbe.md](docs/pogodbe.md)) |
+| UI → vse mikrostoritve | REST (prek Gateway API) | upravljanje naprav, grafi meritev, urniki, priporočila |
+| device-service → telemetry-service | NATS JetStream (CloudEvents) | meritve in spremembe stanja naprav ([pogodbe.md](docs/pogodbe.md), [asyncapi.yaml](docs/asyncapi.yaml)) |
 | automation-service → device-service | gRPC | vklop ali izklop naprave po urniku |
 | insights-service → telemetry-service | gRPC | povzetek meritev za priporočilo |
 | insights-service → automation-service | GraphQL | poizvedba po aktivnih pravilih |
@@ -39,18 +39,20 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 | `telemetry-service` | prejemanje meritev in sprememb stanja iz NATS, shranjevanje, podatki za grafe, povzetek meritev | PostgreSQL – meritve in stanja | Harej |
 | `automation-service` | urniki in pravila (dodajanje, brisanje, vklop/izklop pravila), izvajanje ob uri, GraphQL API | PostgreSQL – pravila | Suhadolnik |
 | `insights-service` | sestavljanje konteksta in klic LLM API-ja; odpornost na izpade | brez baze (priporočilo se sestavi ob zahtevi) | Harej |
-| Angular UI | strani *Naprave*, *Meritve*, *Urniki*, priporočilo | – | Suhadolnik |
+| Angular UI | strani *Naprave*, *Poraba*, *Urniki*, priporočilo | – | Suhadolnik |
 
 Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke drugih storitev dobi le prek njihovih API-jev ali dogodkov.
+
+Vsaka storitev ima svoj repozitorij `energija-sistem-<ime>` (npr. `energija-sistem-ui`, `energija-sistem-telemetry`).
 
 ## Primeri uporabe
 
 | # | Ime | Opis | Udeležene mikrostoritve |
 | - | --- | --- | --- |
 | 1 | Dodajanje nove naprave | Uporabnik doda novo napravo v sistem. | device-service |
-| 2 | Ročno upravljanje naprave | Uporabnik vklopi ali izklopi napravo; pri tem vidi njeno trenutno stanje in porabo. | device-service |
+| 2 | Ročno upravljanje naprave | Uporabnik vklopi ali izklopi napravo; pri tem vidi njeno trenutno stanje in grafe njenih meritev. | device-service, telemetry-service |
 | 3 | Nastavitev urnika | Uporabnik ustvari pravilo za samodejni vklop ali izklop naprave. | automation-service, device-service |
-| 4 | Pregled meritev | Uporabnik izbere napravo in obdobje (dan, teden, mesec) ter vidi grafe njenih meritev (npr. poraba, temperatura, okno). | telemetry-service |
+| 4 | Pregled porabe | Uporabnik izbere obdobje (dan, teden, mesec) in vidi porabo doma v kWh, razdelitev po vrstah naprav in oceno stroškov. | telemetry-service, device-service |
 | 5 | Predlogi za zmanjšanje porabe | Uporabnik zahteva nasvet; sistem združi povzetek meritev in aktivna pravila ter ju pošlje LLM-u, ki vrne predlog. | insights-service, telemetry-service, automation-service |
 
 ## Tehnologije
@@ -60,8 +62,10 @@ Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke 
 | Spletni vmesnik | Angular |
 | Mikrostoritve | FastAPI, Spring Boot |
 | Podatkovne baze | PostgreSQL (ločena baza za vsako storitev) |
-| Asinhrona komunikacija | NATS JetStream |
+| Asinhrona komunikacija | NATS JetStream, dogodki v obliki CloudEvents, pogodba v AsyncAPI |
 | Sinhrona komunikacija | REST, gRPC, GraphQL |
+| Vstopna točka | Kubernetes Gateway API (Envoy Gateway) |
+| Identiteta (neobvezno) | Keycloak (OIDC) |
 | Zunanji API | LLM API |
 | Vsebniki in orkestracija | Docker, Kubernetes |
 | Oblak | Microsoft Azure – AKS, Azure Container Registry |
@@ -99,8 +103,12 @@ Vse obvezne zahteve (1, 2, 3, 4, 8, 15) so vključene. Kot rezervo načrtujemo �
 
 ## Namestitev in zagon
 
-Navodila za lokalni zagon (Docker Compose) in namestitev na Kubernetes s Helmom bodo v repozitoriju s kodo; povezavo dodamo, ko bo repozitorij ustvarjen.
+Navodila za lokalni zagon in namestitev na Kubernetes s Helmom bodo v repozitoriju s kodo; povezavo dodamo, ko bo repozitorij ustvarjen.
 
 ## Razvojni načrt
 
 Faze razvoja, delitev dela in merila, kdaj je posamezna faza končana: [docs/razvojni-nacrt.md](docs/razvojni-nacrt.md).
+
+## Arhitekturne odločitve
+
+Pomembne odločitve in razlogi zanje so zapisani kot ADR v [docs/adr/](docs/adr/).

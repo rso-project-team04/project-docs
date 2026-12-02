@@ -10,16 +10,16 @@ Načrt je razdeljen na faze, ne na tedne. Ko je skupni preizkus faze uspešen, t
 | --- | --- | --- |
 | Mikrostoritve | `telemetry-service`, `insights-service` | `device-service`, `automation-service` |
 | Infrastruktura | NATS JetStream, Azure (AKS, ACR), GitHub Actions | Helm charti (`dev`, `prod`), sonde in konfiguracija v Helmu |
-| Vmesnik | – | Angular (Naprave, Meritve, Urniki, priporočilo) |
+| Vmesnik | – | Angular (Naprave, Poraba, Urniki, priporočilo) |
 
 ## Prvi skupni dogovor
 
 Preden začneva, se dogovoriva samo o dveh stvareh. Potem lahko vsak dela sam s testnimi podatki.
 
-1. sporočila na NATS,
-2. REST za grafe v `telemetry-service`.
+1. dogodki na NATS ([pogodbe.md](pogodbe.md), [asyncapi.yaml](asyncapi.yaml)),
+2. REST za grafe in porabo v `telemetry-service` ([pogodbe.md](pogodbe.md)).
 
-Oboje je v [pogodbe.md](pogodbe.md).
+Razlogi za večje odločitve so v [adr/](adr/).
 
 Suhadolnik nato riše grafe s testnimi podatki, Harej pa razvija `telemetry-service` s testnim dogodkom. Ponovno se usedeva skupaj, ko simulator pošlje prvo meritev v `telemetry-service`.
 
@@ -29,9 +29,9 @@ Suhadolnik nato riše grafe s testnimi podatki, Harej pa razvija `telemetry-serv
 
 | Harej | Suhadolnik |
 | --- | --- |
-| Postavi NATS JetStream, sprejme testne meritve, jih shrani v bazo `telemetry-service` in izpostavi REST za grafe. Uredi dostop do Azure (Azure for Students) in preveri kredite. | Naredi `device-service` z napravami in simulatorjem naprav ter strani *Naprave* in *Meritve* v Angularju. |
+| Postavi NATS JetStream. `telemetry-service` sprejema dogodke, jih shrani v svojo bazo, pokvarjene pošlje v DLQ in izpostavi REST za grafe in porabo. Uredi dostop do Azure (Azure for Students) in preveri kredite. | Naredi `device-service` z napravami, simulatorjem naprav in outboxom za dogodke ter strani *Naprave* (z grafi) in *Poraba* v Angularju. Prijavo v vmesniku zaenkrat izklopi. |
 
-**Faza je končana, ko** v brskalniku vklopiva grelnik in na grafu vidiva njegovo novo meritev. README v repozitoriju s kodo ima navodila za lokalni zagon, veje `main` in `dev` pa obstajata.
+**Faza je končana, ko** v brskalniku vklopiva grelnik, na njegovem grafu vidiva novo meritev, na strani *Poraba* pa porabo v kWh. README v repozitoriju s kodo ima navodila za lokalni zagon, veje `main` in `dev` pa obstajata.
 
 **Zahteve:** #1, #15, #18 → **13 točk**
 
@@ -90,6 +90,7 @@ Pri posameznih zahtevah ne pozabiva:
 
 - **#9** – kako je izvedena avtentikacija do LLM API-ja (API ključ v Secret).
 - **#13** – razlaga, kako izolacija storitev zmanjša vpliv napake na celoten sistem.
+- **#18** – razlogi iz ADR-0001 do ADR-0005 (NATS, ločitev meritev in stanj z vzporednico z Azure IoT Hub, CloudEvents, outbox, DLQ).
 - **#14** – seznam vseh konfiguracijskih parametrov vsake storitve z namenom in privzeto vrednostjo ter viri konfiguracije (okoljske spremenljivke, ConfigMap, Secret).
 
 ## Končna predstavitev (40 % ocene)
@@ -110,4 +111,6 @@ Lotiva se jih šele, ko je faza 5 končana ali če kakšna zahteva ne bo deloval
 | #20 Zbiranje metrik | 6 | Prometheus + Grafana; najcenejša rezerva. |
 | #19 Centralizirano beleženje dnevnikov | 6 | Fluent Bit + Loki/Grafana; zahteva tudi **opozorila** na vzorce v dnevnikih. Dokler je ne izvedeva, škatle »logs« ni na shemi. |
 | #22 Terraform | +3 | Dodatne točke, smiselno skupaj s fazo 4. |
+| #24 IAM (Keycloak) | +4 | Prijava v vmesnik prek OIDC, glej ADR-0006. Do takrat vmesnik brez prijave. |
+| #23 API Gateway | +8 | Envoy Gateway (ADR-0007) z dodanim TLS, preverjanjem JWT iz Keycloaka in omejevanjem prometa. |
 | Resnična naprava | – | Senzor okna prek Home Assistanta: avtomatizacija z `rest_command` pošlje vrednost na javni endpoint `device-service` ob spremembi in vsaj vsako minuto. Oblak ne more sam poklicati v domače omrežje, zato mora pobudo dati Home Assistant. Ni pogoj za točke. |
