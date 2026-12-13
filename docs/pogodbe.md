@@ -22,7 +22,7 @@ Vsak dogodek je [CloudEvent 1.0](https://cloudevents.io) v JSON obliki.
 | polje | vsebina |
 | --- | --- |
 | `specversion` | `"1.0"` |
-| `type` | ime dogodka v pretekliku z verzijo, npr. `si.rso.energija.MeritevIzmerjena.v1` |
+| `type` | ime dogodka v pretekliku z verzijo, npr. `si.rso.homeenergy.MeritevIzmerjena.v1` |
 | `source` | `/device-service` |
 | `id` | UUID, ki ga ustvari pošiljatelj; isti gre v glavo `Nats-Msg-Id`, da JetStream zavrže dvojnike |
 | `time` | kdaj je bilo izmerjeno oziroma kdaj se je stanje spremenilo (ne čas pošiljanja), UTC, npr. `2026-12-01T18:00:00Z` |
@@ -36,7 +36,9 @@ Vsak dogodek je [CloudEvent 1.0](https://cloudevents.io) v JSON obliki.
 
 ### Objava brez izgube
 
-device-service spremembo in dogodek zapiše v isti transakciji (tabela `outbox`), ločen proces pa dogodke iz te tabele objavi na NATS z JetStream publish. Če objava ne uspe, jo ponovi z istim `id`. Tako se dogodek ne izgubi, tudi če se storitev sesuje takoj po zapisu v bazo. Podrobnosti so v [ADR-0004](adr/0004-transakcijski-outbox.md).
+device-service spremembo in dogodek zapiše v isti transakciji, dogodek v tabelo `outbox`. Ločena zanka bere neposlane vrstice (`FOR UPDATE SKIP LOCKED`), jih objavi z JetStream publish in glavo `Nats-Msg-Id` ter jih označi kot poslane. Če objava ne uspe, jo ponovi z istim `id`. Tako se dogodek ne izgubi, tudi če se storitev sesuje takoj po zapisu v bazo. Poslane vrstice se občasno pobrišejo.
+
+Isti dogodek lahko pride dvakrat, zato ga prejemnik shrani samo enkrat (`UNIQUE` na `id`).
 
 ## Meritev
 
@@ -45,7 +47,7 @@ NATS subject: `telemetry.<deviceId>.<metric>`
 ```json
 {
   "specversion": "1.0",
-  "type": "si.rso.energija.MeritevIzmerjena.v1",
+  "type": "si.rso.homeenergy.MeritevIzmerjena.v1",
   "source": "/device-service",
   "id": "6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05",
   "time": "2026-12-01T18:00:00Z",
@@ -80,7 +82,7 @@ NATS subject: `device.<deviceId>.state.<attribute>`
 ```json
 {
   "specversion": "1.0",
-  "type": "si.rso.energija.StanjeNapraveSpremenjeno.v1",
+  "type": "si.rso.homeenergy.StanjeNapraveSpremenjeno.v1",
   "source": "/device-service",
   "id": "b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f",
   "time": "2026-12-02T07:30:00Z",
@@ -108,17 +110,33 @@ Lastnosti, ki jih trenutno pošiljamo:
 
 Za vsako spremenjeno lastnost gre svoj dogodek (luč vklopljena na 70 % = dva dogodka). Če se nič ne spremeni, ni dogodka.
 
+## Streami in napake pri obdelavi
+
+Streame ustvari [`home-energy-infra`](https://github.com/rso-project-team04/home-energy-infra).
+
+| stream | subjecti | hrani |
+| --- | --- | --- |
+| `TELEMETRY` | `telemetry.>` | 7 dni ali 512 MB |
+| `DEVICE_EVENTS` | `device.>` | 30 dni ali 128 MB |
+| `DLQ` | `dlq.>` | 30 dni ali 128 MB |
+
+Če prejemnik sporočila ne more obdelati:
+
+- **neveljavno sporočilo** (napačna oblika, subject se ne ujema z vsebino): objavi ga na `dlq.<storitev>`, npr. `dlq.telemetry`, z razlogom v glavi `Error`, in ga zavrže. Tako ne ustavi ostalih sporočil, v `DLQ` pa ga lahko pregledamo in pošljemo znova.
+- **začasna napaka** (npr. baza ne dela): sporočila ne potrdi, NATS ga dostavi znova z vedno daljšim zamikom, največ 1 minuto. Število poskusov ni omejeno, da se sporočilo ne izgubi, če je baza nekaj minut nedosegljiva.
+
 ## REST: telemetry-service
 
 ### Grafi ene naprave
 
 ```
-GET /api/telemetry/devices/{deviceId}/metrics/{metric}?from=…&to=…&interval=…
-GET /api/telemetry/devices/{deviceId}/state/{attribute}?from=…&to=…
+GET /api/telemetry/devices/{deviceId}/metrics/{metric}?start=…&end=…&interval=…
+GET /api/telemetry/devices/{deviceId}/state/{attribute}?start=…&end=…
 ```
 
-- `from` in `to` sta obvezna, v UTC. Obdobje je lahko dolgo največ 31 dni.
-- `interval` je `5m`, `1h` ali `1d` in se uporablja samo pri številskih meritvah. Intervali se štejejo od `from`, zato vmesnik za dnevni pogled pošlje lokalno polnoč (v UTC) in dnevi se ujemajo.
+- `start` in `end` sta obvezna, s časovnim pasom, npr. `2026-12-01T17:00:00Z`. Upoštevajo se meritve od `start` do `end`; `end` ni vključen.
+- `interval` je `5m`, `1h` ali `1d` in se uporablja samo pri številskih meritvah. Intervali se štejejo od `start`, zato vmesnik za dnevni pogled pošlje lokalno polnoč (v UTC) in dnevi se ujemajo.
+- Najdaljše obdobje je odvisno od intervala: pri `5m` 2 dni, pri `1h` 31 dni, pri `1d` 366 dni. Brez intervala (da/ne meritve in stanja) je največ 31 dni.
 
 ```json
 {
@@ -133,17 +151,17 @@ GET /api/telemetry/devices/{deviceId}/state/{attribute}?from=…&to=…
 | kaj | kaj je v `points` | kako se riše |
 | --- | --- | --- |
 | številska meritev (`power`, `temperature`, `humidity`) | povprečje za vsak interval, `t` je začetek intervala; intervala brez meritev ni | črta |
-| da/ne meritev (`contact`) in vsa stanja (`on`, `brightness`) | vse spremembe v obdobju; prva točka je stanje ob `from`, če je znano | stopnice; zadnja vrednost velja do `to` |
+| da/ne meritev (`contact`) in vsa stanja (`on`, `brightness`) | vse spremembe v obdobju; prva točka je stanje ob `start`, če je znano | stopnice; zadnja vrednost velja do `end` |
 
 Točke so urejene po času. `unit` je enota iz dogodkov.
 
 ### Poraba
 
 ```
-GET /api/telemetry/energy?from=…&to=…&interval=1h|1d
+GET /api/telemetry/energy?start=…&end=…&interval=1h|1d
 ```
 
-Poraba v kWh za vse naprave, ki pošiljajo `power`. telemetry-service jo izračuna iz meritev moči.
+Poraba v kWh za vse naprave, ki pošiljajo `power`. telemetry-service jo izračuna iz meritev moči, zato ločena metrika za energijo ni potrebna. Za `start`, `end` in `interval` veljajo ista pravila kot pri grafih.
 
 ```json
 {
@@ -160,7 +178,7 @@ Poraba v kWh za vse naprave, ki pošiljajo `power`. telemetry-service jo izraču
 }
 ```
 
-Stran *Poraba* iz tega sešteje porabo doma, razdelitev po vrstah naprav pa naredi s seznamom naprav iz device-service. telemetry-service ne ve, katere vrste so naprave.
+Stran *Poraba* iz tega sešteje porabo doma, razdelitev po vrstah naprav pa naredi s seznamom naprav iz device-service, ceno pa s tarifo iz svoje konfiguracije. telemetry-service ne ve, katere vrste so naprave.
 
 ### Napake
 
@@ -170,7 +188,7 @@ Stran *Poraba* iz tega sešteje porabo doma, razdelitev po vrstah naprav pa nare
 Napake so v obliki Problem Details ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)), `Content-Type: application/problem+json`:
 
 ```json
-{ "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "interval mora biti 5m, 1h ali 1d" }
+{ "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "interval must be 5m, 1h or 1d" }
 ```
 
 ## Pravila za vse klice med storitvami

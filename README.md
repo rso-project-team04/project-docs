@@ -43,7 +43,7 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 Nobena mikrostoritev ne dostopa neposredno do baze druge mikrostoritve; podatke drugih storitev dobi le prek njihovih API-jev ali dogodkov.
 
-Vsaka storitev ima svoj repozitorij `energija-sistem-<ime>` (npr. `energija-sistem-ui`, `energija-sistem-telemetry`).
+Vsaka storitev ima svoj repozitorij `home-energy-<ime>` (npr. `home-energy-ui`, `home-energy-devices`, `home-energy-telemetry`). Skupna infrastruktura (NATS) je v [`home-energy-infra`](https://github.com/rso-project-team04/home-energy-infra).
 
 ## Primeri uporabe
 
@@ -69,7 +69,7 @@ Vsaka storitev ima svoj repozitorij `energija-sistem-<ime>` (npr. `energija-sist
 | Zunanji API | LLM API |
 | Vsebniki in orkestracija | Docker, Kubernetes |
 | Oblak | Microsoft Azure – AKS, Azure Container Registry |
-| Namestitev | Helm (okolji `dev` in `prod`), GitHub Actions |
+| Namestitev | Helm (okolja `dev` – lokalno, `staging` in `prod` – Azure), GitHub Actions |
 
 ## Izbrane zahteve
 
@@ -94,21 +94,22 @@ Vsaka storitev ima svoj repozitorij `energija-sistem-<ime>` (npr. `energija-sist
 
 Vse obvezne zahteve (1, 2, 3, 4, 8, 15) so vključene. Kot rezervo načrtujemo še zahtevo 20 (zbiranje metrik) in po možnosti 19 (centralizirano beleženje dnevnikov) ter dodatno zahtevo 22 (Terraform).
 
-## Strategija vej
+## Veje in način dela
 
-- `main` – stabilna različica; vsaka sprememba v `main` se samodejno testira in namesti v okolje `prod`.
-- `dev` – skupna razvojna veja; namešča se v okolje `dev`.
-- `feature/<opis>` – vsaka nova funkcionalnost v svoji veji, ki se prek *pull requesta* združi v `dev`. Drugi član ekipe spremembo pregleda pred združitvijo.
-- Ob koncu vsake faze se `dev` združi v `main`.
+- `main` – stabilna različica; vsaka sprememba v `main` se samodejno testira in namesti v okolje `staging`, v `prod` pa po ročni potrditvi.
+- `dev` – skupna razvojna veja; ob vsaki spremembi se poženejo testi.
+- `feature/<opis>` – en zaključen kos dela, narejen iz `dev`.
+
+Ko je kos dela končan in testi gredo skozi, avtor odpre *pull request* v `dev` in kot pregledovalca doda drugega. V opisu na kratko napiše, kaj je naredil in kako je preizkusil. Ko drugi odobri, PR združi avtor (*Create a merge commit*). Ob koncu vsake faze se `dev` združi v `main`.
+
+Če se spremeni pogodba med storitvami, gre sprememba najprej v ta repozitorij, šele nato v kodo.
+
+Okolja: `dev` teče lokalno v kind, `staging` in `prod` pa v gruči AKS, vsako v svojem imenskem prostoru z lastnim NATS-om.
 
 ## Namestitev in zagon
 
-Navodila za lokalni zagon in namestitev na Kubernetes s Helmom bodo v repozitoriju s kodo; povezavo dodamo, ko bo repozitorij ustvarjen.
+Navodila za lokalni zagon in namestitev s Helmom so v README-ju posameznega repozitorija. Najprej v gruči postavite NATS iz [`home-energy-infra`](https://github.com/rso-project-team04/home-energy-infra), nato storitve.
 
 ## Razvojni načrt
 
 Faze razvoja, delitev dela in merila, kdaj je posamezna faza končana: [docs/razvojni-nacrt.md](docs/razvojni-nacrt.md).
-
-## Arhitekturne odločitve
-
-Pomembne odločitve in razlogi zanje so zapisani kot ADR v [docs/adr/](docs/adr/).

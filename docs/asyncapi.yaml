@@ -1,6 +1,6 @@
 asyncapi: 3.0.0
 info:
-  title: Energija sistem - dogodki naprav
+  title: home-energy – dogodki naprav
   version: 1.0.0
   description: >
     Dogodki, ki jih device-service objavlja na NATS JetStream.
@@ -71,14 +71,14 @@ components:
           - type: object
             properties:
               type:
-                const: si.rso.energija.MeritevIzmerjena.v1
+                const: si.rso.homeenergy.MeritevIzmerjena.v1
               data:
                 $ref: '#/components/schemas/Meritev'
       examples:
         - name: moc-grelnika
           payload:
             specversion: '1.0'
-            type: si.rso.energija.MeritevIzmerjena.v1
+            type: si.rso.homeenergy.MeritevIzmerjena.v1
             source: /device-service
             id: 6f1c2a9e-3b7d-4c51-9a0e-2d8f4b7c1e05
             time: '2026-12-01T18:00:00Z'
@@ -100,14 +100,14 @@ components:
           - type: object
             properties:
               type:
-                const: si.rso.energija.StanjeNapraveSpremenjeno.v1
+                const: si.rso.homeenergy.StanjeNapraveSpremenjeno.v1
               data:
                 $ref: '#/components/schemas/SpremembaStanja'
       examples:
         - name: urnik-izklopi-grelnik
           payload:
             specversion: '1.0'
-            type: si.rso.energija.StanjeNapraveSpremenjeno.v1
+            type: si.rso.homeenergy.StanjeNapraveSpremenjeno.v1
             source: /device-service
             id: b2d4f6a8-1c3e-4a5b-9d7f-2e4c6a8b0d1f
             time: '2026-12-02T07:30:00Z'
