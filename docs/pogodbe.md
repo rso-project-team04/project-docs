@@ -9,11 +9,11 @@ Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in
 Imamo dve vrsti dogodkov:
 
 - **meritev** – nekaj, kar naprava samo izmeri: moč, temperatura, vlaga, ali je okno odprto
-- **sprememba stanja** – nekaj, kar lahko nastavimo: vklop/izklop, svetlost. Pri tem vedno zapišemo, kdo je spremembo sprožil.
+- **sprememba stanja** – nekaj, kar lahko nastavimo: vklop/izklop. Pri tem vedno zapišemo, kdo je spremembo sprožil.
 
 Če dodajamo novo vrednost: če jo lahko nastaviš z ukazom, je stanje, drugače je meritev.
 
-Oboje objavlja samo device-service. Ukazi (vklopi, nastavi svetlost) ne gredo prek NATS, ampak neposredno v device-service (REST iz vmesnika, gRPC iz automation-service).
+Oboje objavlja samo device-service. Ukazi (vklopi, izklopi) ne gredo prek NATS, ampak neposredno v device-service (REST iz vmesnika, gRPC iz automation-service).
 
 ## Oblika: CloudEvents
 
@@ -106,9 +106,8 @@ Lastnosti, ki jih trenutno pošiljamo:
 | attribute | value | unit |
 | --- | --- | --- |
 | `on` | `true` / `false` | `null` |
-| `brightness` | celo število 0–100 | `%` |
 
-Za vsako spremenjeno lastnost gre svoj dogodek (luč vklopljena na 70 % = dva dogodka). Če se nič ne spremeni, ni dogodka.
+Za vsako spremenjeno lastnost gre svoj dogodek. Če se nič ne spremeni, ni dogodka.
 
 ## Streami in napake pri obdelavi
 
@@ -151,7 +150,7 @@ GET /api/telemetry/devices/{deviceId}/state/{attribute}?start=…&end=…
 | kaj | kaj je v `points` | kako se riše |
 | --- | --- | --- |
 | številska meritev (`power`, `temperature`, `humidity`) | povprečje za vsak interval, `t` je začetek intervala; intervala brez meritev ni | črta |
-| da/ne meritev (`contact`) in vsa stanja (`on`, `brightness`) | vse spremembe v obdobju; prva točka je stanje ob `start`, če je znano | stopnice; zadnja vrednost velja do `end` |
+| da/ne meritev (`contact`) in vsa stanja (`on`) | vse spremembe v obdobju; prva točka je stanje ob `start`, če je znano | stopnice; zadnja vrednost velja do `end` |
 
 Točke so urejene po času. `unit` je enota iz dogodkov.
 

@@ -34,7 +34,7 @@ channels:
       deviceId:
         $ref: '#/components/parameters/deviceId'
       attribute:
-        description: Ime lastnosti, npr. on, brightness.
+        description: Ime lastnosti, npr. on.
     messages:
       StanjeNapraveSpremenjeno:
         $ref: '#/components/messages/StanjeNapraveSpremenjeno'
