@@ -162,6 +162,8 @@ GET /api/telemetry/energy?start=…&end=…&interval=1h|1d
 
 Poraba v kWh za vse naprave, ki pošiljajo `power`. telemetry-service jo izračuna iz meritev moči, zato ločena metrika za energijo ni potrebna. Za `start`, `end` in `interval` veljajo ista pravila kot pri grafih.
 
+Vsaka meritev moči velja do naslednje meritve iste naprave, a največ 2 minuti. Če device-service moči ne pošilja vsaj vsako minuto, se poraba za čas brez meritev ne šteje. Če meritev velja čez mejo intervala, se poraba razdeli med oba intervala.
+
 ```json
 {
   "unit": "kWh",
