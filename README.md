@@ -13,7 +13,7 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 
 1. **Od klika do grafa.** Uporabnik v vmesniku vklopi grelnik. Angular pošlje ukaz v `device-service`, ki začne (prek simulatorja) ustvarjati meritve moči in jih objavlja na NATS JetStream. `telemetry-service` meritve prebere in shrani v svojo bazo. Ko uporabnik v vmesniku odpre grelnik, vmesnik prek REST dobi podatke za graf, na strani *Poraba* pa vidi porabo v kWh.
 2. **Samodejni izklop.** Uporabnik nastavi izklop ob 7.30. `automation-service` shrani pravilo in ob predvideni uri prek gRPC pokliče `device-service`, ki grelnik izklopi brez uporabnikovega klika.
-3. **Priporočilo.** Uporabnik klikne *Predlagaj prihranek*. `insights-service` prek gRPC pridobi povzetek porabe iz `telemetry-service`, prek GraphQL pa aktivna pravila iz `automation-service`. Oboje pošlje zunanjemu LLM API-ju in uporabniku vrne predlog. Uporabnik se sam odloči, ali bo urnik prilagodil.
+3. **Priporočilo.** Uporabnik klikne *Predlagaj prihranek*. `insights-service` prek gRPC pridobi povzetek porabe iz `telemetry-service`, prek GraphQL aktivna pravila iz `automation-service`, prek REST pa imena naprav iz `device-service`. Skupaj s cenami elektrike to pošlje zunanjemu LLM API-ju in uporabniku vrne predloge. Uporabnik se sam odloči, ali bo urnik prilagodil. Podrobnosti so v [nasvet.md](docs/nasvet.md).
 
 Če LLM ali `telemetry-service` nista dosegljiva, ročno upravljanje in urniki še vedno delujejo, vmesnik pa prikaže obvestilo, da priporočilo trenutno ni na voljo.
 
@@ -26,8 +26,9 @@ Rešitev je zasnovana kot cloud-native aplikacija s štirimi mikrostoritvami in 
 | UI → vse mikrostoritve | REST (prek Gateway API) | upravljanje naprav, grafi meritev, urniki, priporočila |
 | device-service → telemetry-service | NATS JetStream (CloudEvents) | meritve in spremembe stanja naprav ([pogodbe.md](docs/pogodbe.md), [asyncapi.yaml](docs/asyncapi.yaml)) |
 | automation-service → device-service | gRPC | vklop ali izklop naprave po urniku |
-| insights-service → telemetry-service | gRPC | povzetek meritev za priporočilo |
+| insights-service → telemetry-service | gRPC | povzetek meritev za priporočilo ([telemetry.proto](docs/proto/telemetry.proto)) |
 | insights-service → automation-service | GraphQL | poizvedba po aktivnih pravilih |
+| insights-service → device-service | REST | imena naprav za priporočilo |
 | insights-service → LLM API | HTTPS z API ključem | priprava priporočila |
 | Home Assistant / Raspberry Pi → device-service | REST webhook | *neobvezno:* resnični senzor (npr. odprto okno) |
 
@@ -53,7 +54,7 @@ Vsaka storitev ima svoj repozitorij `home-energy-<ime>` (npr. `home-energy-ui`, 
 | 2 | Ročno upravljanje naprave | Uporabnik vklopi ali izklopi napravo; pri tem vidi njeno trenutno stanje in grafe njenih meritev. | device-service, telemetry-service |
 | 3 | Nastavitev urnika | Uporabnik ustvari pravilo za samodejni vklop ali izklop naprave. | automation-service, device-service |
 | 4 | Pregled porabe | Uporabnik izbere obdobje (dan, teden, mesec) in vidi porabo doma v kWh, razdelitev po vrstah naprav in oceno stroškov. | telemetry-service, device-service |
-| 5 | Predlogi za zmanjšanje porabe | Uporabnik zahteva nasvet; sistem združi povzetek meritev in aktivna pravila ter ju pošlje LLM-u, ki vrne predlog. | insights-service, telemetry-service, automation-service |
+| 5 | Predlogi za zmanjšanje porabe | Uporabnik zahteva nasvet; sistem združi povzetek meritev in aktivna pravila ter ju pošlje LLM-u, ki vrne predlog. | insights-service, telemetry-service, automation-service, device-service |
 
 ## Tehnologije
 

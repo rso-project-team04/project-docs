@@ -60,7 +60,7 @@ Primer: *Grelnik dela vsak dan od 0. do 6. ure. Ugasni ga ob 2. uri. Prihranek: 
 | --- | --- |
 | LLM ali `telemetry-service` | »Priporočilo trenutno ni na voljo« |
 | `automation-service` | nasvet z opombo, da urnikov ni bilo mogoče prebrati |
-| `device-service` | nasvet s številko naprave namesto imena |
+| `device-service` | »Priporočilo trenutno ni na voljo«, ker brez imen ne vemo, katera naprava je hladilnik |
 
 Če ne dela LLM, `telemetry-service` ali `insights-service`, ročni vklop in urniki delujejo naprej.
 
