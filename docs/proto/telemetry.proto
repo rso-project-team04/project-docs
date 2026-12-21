@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package si.rso.homeenergy.telemetry.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service TelemetryService {
+  rpc GetUsageSummary(GetUsageSummaryRequest) returns (GetUsageSummaryResponse);
+}
+
+message GetUsageSummaryRequest {
+  google.protobuf.Timestamp start = 1;  // included, must be a full hour
+  google.protobuf.Timestamp end = 2;    // not included, at most 31 days after start
+  string time_zone = 3;                 // decides the hour and the day, e.g. Europe/Ljubljana
+}
+
+message GetUsageSummaryResponse {
+  repeated DeviceUsage devices = 1;     // highest consumption first, empty if there is no data
+}
+
+message DeviceUsage {
+  string device_id = 1;
+  double energy_kwh = 2;                    // total for the whole period
+  repeated double weekday_kwh_by_hour = 3;  // Monday to Friday, always 24 totals, index is the local hour
+  repeated double weekend_kwh_by_hour = 4;  // Saturday and Sunday, same format
+  uint32 hours_with_data = 5;               // shows gaps, so missing data is not read as zero usage
+}

@@ -1,6 +1,6 @@
 # Pogodbe med storitvami
 
-Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in katere klice REST uporablja vmesnik za grafe in porabo. Strojno berljiva pogodba za dogodke je v [asyncapi.yaml](asyncapi.yaml), za REST pa v OpenAPI vsake storitve.
+Tu je zapisano, kakšna sporočila si storitve pošiljajo prek NATS JetStream in katere klice REST uporablja vmesnik za grafe in porabo. Strojno berljiva pogodba za dogodke je v [asyncapi.yaml](asyncapi.yaml), za gRPC v [proto/telemetry.proto](proto/telemetry.proto), za REST pa v OpenAPI vsake storitve.
 
 Če kaj spreminjamo, najprej popravimo ta dokument in `asyncapi.yaml` (PR), šele nato kodo. Dodajamo, ne spreminjamo: novo polje, metrika ali lastnost ne potrebuje nove verzije. Če kaj preimenujemo, odstranimo ali spremenimo tip, dobi dogodek novo verzijo (`.v1` → `.v2`) in nekaj časa objavljamo obe.
 
@@ -73,7 +73,7 @@ Metrike, ki jih trenutno pošiljamo:
 
 telemetry-service tega seznama ne preverja. Sprejme vsako metriko s pravilno obliko, zato nova metrika pomeni spremembo samo v device-service.
 
-Vsaka meritev se pošlje takoj, ko se vrednost spremeni, in vsaj vsako minuto, tudi če se ni spremenila. Simuliran grelnik pošilja `power` vsakih 5 s, tudi ko je izklopljen (takrat `0`).
+Vsaka meritev se pošlje takoj, ko se vrednost spremeni, in vsaj vsako minuto, tudi če se ni spremenila. Tudi izklopljena naprava pošilja `power` (takrat `0`).
 
 ## Sprememba stanja
 
@@ -191,6 +191,21 @@ Napake so v obliki Problem Details ([RFC 9457](https://www.rfc-editor.org/rfc/rf
 ```json
 { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "interval must be 5m, 1h or 1d" }
 ```
+
+## gRPC: telemetry-service
+
+`insights-service` z metodo `GetUsageSummary` dobi povzetek porabe, ki ga potrebuje za nasvet ([nasvet.md](nasvet.md)). Oblika sporočil je v [proto/telemetry.proto](proto/telemetry.proto).
+
+- `start` je vključen, `end` ni. `start` mora biti polna ura, obdobje je dolgo največ 31 dni.
+- `time_zone` je ime časovnega pasu, npr. `Europe/Ljubljana`. Po njem se določi ura dneva ter ali je delavnik ali vikend. Praznikov ne ločimo.
+- Poraba se računa enako kot pri REST `/energy`.
+- Odjemalec čaka na odgovor največ 5 s.
+
+| status | kdaj |
+| --- | --- |
+| `OK` s praznim seznamom | v obdobju ni podatkov |
+| `INVALID_ARGUMENT` | napačni parametri |
+| `UNAVAILABLE`, `DEADLINE_EXCEEDED` | storitev ali baza trenutno ne dela; klic se sme ponoviti |
 
 ## Pravila za vse klice med storitvami
 
